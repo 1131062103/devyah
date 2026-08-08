@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Johnny Hub · 项目快捷导航</title>
-  <meta name="description" content="个人项目快速跳转页：根据当前网络快速选择局域网、Cloudflare 或 DDNSv6 入口。" />
-  <meta name="theme-color" content="#070914" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <meta name="description" content="个人项目快速跳转页：按当前网络选择局域网、Cloudflare 或 DDNSv6 入口。" />
+  <meta name="theme-color" content="#080b18" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -19,44 +19,44 @@
   <main class="shell">
     <header class="hero">
       <nav class="topbar" aria-label="顶部导航">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">J</div>
-          <div>
-            <div class="brand-title">Johnny Hub</div>
-            <div class="brand-subtitle">Project Launchpad</div>
-          </div>
-        </div>
-        <button id="settingsBtn" class="ghost-btn" type="button" title="入口设置">设置</button>
+        <a class="brand" href="#top" aria-label="Johnny Hub 首页">
+          <span class="brand-mark" aria-hidden="true">J</span>
+          <span>
+            <strong class="brand-title">Johnny Hub</strong>
+            <span class="brand-subtitle">Network Launchpad</span>
+          </span>
+        </a>
+        <button id="settingsBtn" class="ghost-btn" type="button">管理入口</button>
       </nav>
 
-      <section class="hero-card glass">
+      <section id="top" class="hero-card glass">
         <div class="hero-copy">
           <p class="eyebrow">SMART NETWORK NAVIGATION</p>
-          <h1>选对网络，一键抵达你的服务。</h1>
-          <p class="hero-desc">把同一个项目的局域网、Cloudflare 与 DDNSv6 地址聚合到一张卡片里。无论你在家里、外网还是 IPv6 环境，都能快速切换到可访问入口。</p>
+          <h1>根据所在网络，打开最合适的入口。</h1>
+          <p class="hero-desc">同一个服务可以同时保存局域网、Cloudflare Tunnel、DDNSv6 等地址。先选择当前可用网络，再从项目卡片里一键打开或复制备用入口。</p>
           <div class="hero-actions">
-            <a class="primary-btn" href="#projects">查看项目</a>
-            <button id="focusSearchBtn" class="secondary-btn" type="button">快速搜索 /</button>
+            <a class="primary-btn" href="#projects">查看项目 <span>↓</span></a>
+            <button id="focusSearchBtn" class="secondary-btn" type="button">快速搜索 <kbd>/</kbd></button>
           </div>
         </div>
-        <div class="hero-panel" aria-label="导航统计">
-          <div class="status-dot"><span></span> 本地配置已加载</div>
-          <div class="metric"><strong id="projectCount">0</strong><span>项目</span></div>
-          <div class="metric"><strong id="entryCount">0</strong><span>入口</span></div>
-        </div>
+        <aside class="hero-panel" aria-label="导航统计">
+          <div id="currentNetwork" class="status-pill"><span></span> 局域网优先</div>
+          <div class="metric"><strong id="projectCount">0</strong><span>项目分组</span></div>
+          <div class="metric"><strong id="entryCount">0</strong><span>访问入口</span></div>
+        </aside>
       </section>
     </header>
 
     <section class="toolbar glass" aria-label="项目筛选工具栏">
-      <div class="search-wrap">
+      <label class="search-wrap" for="searchInput">
         <span aria-hidden="true">⌕</span>
-        <input id="searchInput" type="search" placeholder="搜索项目名称、描述或地址..." autocomplete="off" />
-      </div>
+        <input id="searchInput" type="search" placeholder="搜索项目、描述、地址或端口..." autocomplete="off" />
+      </label>
       <div class="network-picker" role="tablist" aria-label="优先访问网络">
-        <button class="tab active" data-filter="lan" type="button">局域网优先</button>
-        <button class="tab" data-filter="cloud" type="button">Cloudflare 优先</button>
-        <button class="tab" data-filter="ddnsv6" type="button">DDNSv6 优先</button>
-        <button class="tab" data-filter="all" type="button">全部入口</button>
+        <button class="tab active" role="tab" aria-selected="true" data-filter="lan" type="button">局域网优先</button>
+        <button class="tab" role="tab" aria-selected="false" data-filter="cloud" type="button">Cloudflare 优先</button>
+        <button class="tab" role="tab" aria-selected="false" data-filter="ddnsv6" type="button">DDNSv6 优先</button>
+        <button class="tab" role="tab" aria-selected="false" data-filter="all" type="button">全部入口</button>
       </div>
     </section>
 
@@ -64,7 +64,7 @@
     <section id="emptyState" class="empty glass hidden">
       <div class="empty-icon">∅</div>
       <h2>没有找到项目</h2>
-      <p>换个关键词，或进入设置页面添加新的入口。</p>
+      <p>换个关键词、切换网络，或进入管理入口添加新的地址。</p>
     </section>
   </main>
 
@@ -73,7 +73,7 @@
       <div class="dialog-head">
         <div>
           <p class="eyebrow">PRIVATE SETTINGS</p>
-          <h2>入口设置</h2>
+          <h2>入口管理</h2>
         </div>
         <button id="closeDialogBtn" class="icon-btn" type="button" aria-label="关闭设置">×</button>
       </div>
@@ -81,19 +81,24 @@
       <section id="loginPanel" class="panel">
         <label class="field">
           <span>设置密码</span>
-          <input id="passwordInput" type="password" placeholder="请输入设置密码" />
+          <input id="passwordInput" type="password" placeholder="请输入设置密码" autocomplete="current-password" />
         </label>
         <p class="hint">默认密码：<code>admin123</code>。首次进入后建议立即修改。</p>
-        <button id="loginBtn" class="primary-btn full" type="button">进入设置</button>
+        <button id="loginBtn" class="primary-btn full" type="button">进入管理</button>
         <p id="loginError" class="error hidden">密码错误</p>
       </section>
 
       <section id="settingsPanel" class="panel hidden">
-        <div class="base-config-card">
-          <h3>基础配置</h3>
+        <section class="settings-card base-config-card">
+          <div class="section-head">
+            <div>
+              <h3>基础地址</h3>
+              <p>新增入口时自动拼接地址，已保存的入口不会被改写。</p>
+            </div>
+          </div>
           <div class="three-col">
             <label class="field">
-              <span>主域名</span>
+              <span>Cloudflare 主域名</span>
               <input id="domainInput" placeholder="example.com" />
             </label>
             <label class="field">
@@ -101,23 +106,32 @@
               <input id="lanIPv4Input" placeholder="192.168.1.100" />
             </label>
             <label class="field">
-              <span>IPv6 / DDNSv6 直连地址</span>
+              <span>IPv6 / DDNSv6 地址</span>
               <input id="lanIPv6Input" placeholder="ddns.example.com" />
             </label>
           </div>
           <div class="form-actions">
-            <button id="saveBaseConfigBtn" class="secondary-btn" type="button">保存基础配置</button>
+            <button id="saveBaseConfigBtn" class="secondary-btn" type="button">保存基础地址</button>
             <button id="exportConfigBtn" class="secondary-btn" type="button">导出 config.json</button>
           </div>
-          <p class="hint">基础配置会影响新增入口时的地址生成；已有入口不会被自动改写。</p>
-        </div>
+        </section>
 
         <div class="settings-layout">
-          <form id="entryForm" class="form-card" autocomplete="off">
+          <form id="entryForm" class="settings-card form-card" autocomplete="off">
             <input id="entryId" type="hidden" />
+            <div class="section-head compact">
+              <div>
+                <h3 id="entryFormTitle">新增入口</h3>
+                <p>同一项目填相同“项目分组”，卡片会自动聚合多个网络入口。</p>
+              </div>
+            </div>
             <label class="field">
-              <span>项目名称</span>
-              <input id="nameInput" required placeholder="例如 Demo" />
+              <span>项目分组</span>
+              <input id="projectInput" placeholder="例如 Home Assistant" />
+            </label>
+            <label class="field">
+              <span>入口名称</span>
+              <input id="nameInput" required placeholder="例如 Home Assistant 局域网" />
             </label>
             <label class="field">
               <span>地址格式</span>
@@ -132,15 +146,15 @@
             </label>
             <label class="field">
               <span id="addressValueLabel">端口 / 自定义内容</span>
-              <input id="addressValueInput" required placeholder="例如 6185" />
+              <input id="addressValueInput" required placeholder="例如 8123" />
             </label>
             <label class="field">
               <span>生成后的访问地址</span>
-              <input id="urlInput" required placeholder="会根据上面的格式自动生成，也可在自定义模式手动填写" />
+              <input id="urlInput" required placeholder="根据格式自动生成，也可在自定义模式手动填写" />
             </label>
             <div class="two-col">
               <label class="field">
-                <span>类型</span>
+                <span>入口类型</span>
                 <select id="typeInput">
                   <option value="lan">局域网</option>
                   <option value="cloud">Cloudflare</option>
@@ -149,12 +163,12 @@
               </label>
               <label class="field">
                 <span>图标/字母</span>
-                <input id="iconInput" maxlength="2" placeholder="A" />
+                <input id="iconInput" maxlength="2" placeholder="HA" />
               </label>
             </div>
             <label class="field">
               <span>描述</span>
-              <textarea id="descInput" rows="3" placeholder="项目用途说明，可留空"></textarea>
+              <textarea id="descInput" rows="3" placeholder="项目用途、网络提示或备注，可留空"></textarea>
             </label>
             <div class="form-actions">
               <button class="primary-btn" type="submit">保存入口</button>
@@ -162,23 +176,26 @@
             </div>
           </form>
 
-          <div class="list-card">
+          <section class="settings-card list-card">
             <div class="list-head">
-              <h3>当前入口</h3>
+              <div>
+                <h3>当前入口</h3>
+                <p class="hint">按项目分组与网络类型管理。</p>
+              </div>
               <button id="resetDefaultBtn" class="danger-ghost" type="button">恢复默认</button>
             </div>
             <div id="settingsList" class="settings-list"></div>
-          </div>
+          </section>
         </div>
 
-        <div class="security-card">
+        <section class="settings-card security-card">
           <h3>修改设置密码</h3>
           <div class="password-row">
-            <input id="newPasswordInput" type="password" placeholder="新密码，至少 6 位" />
+            <input id="newPasswordInput" type="password" placeholder="新密码，至少 6 位" autocomplete="new-password" />
             <button id="changePasswordBtn" class="secondary-btn" type="button">修改密码</button>
           </div>
-          <p class="hint">说明：这是纯静态网页，密码只用于隐藏设置入口，不能当作真正后端安全措施。</p>
-        </div>
+          <p class="hint">说明：这是纯静态网页，密码只用于隐藏设置面板，不能当作真正后端安全认证。</p>
+        </section>
       </section>
     </div>
   </dialog>
@@ -190,11 +207,11 @@
         <span class="badge"></span>
       </div>
       <h2></h2>
-      <p></p>
+      <p class="project-desc"></p>
       <div class="endpoint-list"></div>
       <div class="card-actions">
         <a class="open-link" target="_blank" rel="noopener noreferrer">打开推荐入口 <span>→</span></a>
-        <button class="copy-btn" type="button">复制</button>
+        <button class="copy-btn" type="button">复制地址</button>
       </div>
     </article>
   </template>

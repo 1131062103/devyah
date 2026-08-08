@@ -1,4 +1,5 @@
-const STORAGE_KEY = "johnny-hub-entries-v1";
+const STORAGE_KEY = "johnny-hub-entries-v2";
+const LEGACY_STORAGE_KEY = "johnny-hub-entries-v1";
 const BASE_CONFIG_KEY = "johnny-hub-base-config-v1";
 const PASSWORD_KEY = "johnny-hub-password-v1";
 const DEFAULT_PASSWORD = "admin123";
@@ -9,6 +10,7 @@ const fallbackConfig = {
   lanIPv6: "ddns.example.com",
   entries: [
     {
+      project: "Demo",
       name: "Demo 局域网",
       url: "http://192.168.1.100:8080",
       type: "lan",
@@ -16,6 +18,7 @@ const fallbackConfig = {
       desc: "局域网内示例项目入口。"
     },
     {
+      project: "Demo",
       name: "Demo Cloudflare",
       url: "https://demo.example.com",
       type: "cloud",
@@ -23,6 +26,7 @@ const fallbackConfig = {
       desc: "通过 Cloudflare Tunnel 暴露的示例入口。"
     },
     {
+      project: "Demo",
       name: "Demo DDNSv6",
       url: "http://ddns.example.com:8080",
       type: "ddnsv6",
@@ -32,20 +36,51 @@ const fallbackConfig = {
   ]
 };
 
+const networkMeta = {
+  lan: {
+    label: "局域网",
+    shortLabel: "LAN",
+    priorityLabel: "局域网优先",
+    hint: "适合在家中或同一内网访问",
+    order: 1
+  },
+  cloud: {
+    label: "Cloudflare",
+    shortLabel: "CF",
+    priorityLabel: "Cloudflare 优先",
+    hint: "适合外网或移动网络访问",
+    order: 2
+  },
+  ddnsv6: {
+    label: "DDNSv6",
+    shortLabel: "IPv6",
+    priorityLabel: "DDNSv6 优先",
+    hint: "适合 IPv6 / DDNS 直连备用",
+    order: 3
+  }
+};
+
+const baseConfigKeys = ["domain", "lanIPv4", "lanIPv6"];
+const $ = (selector, scope = document) => scope.querySelector(selector);
+const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+
 let fileConfig = fallbackConfig;
+let toastTimer;
 let state = {
-  baseConfig: loadBaseConfig(fallbackConfig),
+  baseConfig: readBaseConfig(fallbackConfig),
   entries: [],
   filter: "lan",
   keyword: "",
   authed: false
 };
 
-const $ = (selector) => document.querySelector(selector);
-const projectsEl = $("#projects");
-const emptyStateEl = $("#emptyState");
-const cardTemplate = $("#cardTemplate");
-const dialog = $("#settingsDialog");
+const elements = {
+  projects: $("#projects"),
+  emptyState: $("#emptyState"),
+  cardTemplate: $("#cardTemplate"),
+  dialog: $("#settingsDialog"),
+  toast: $("#toast")
+};
 
 function addressFormats() {
   const { domain, lanIPv4, lanIPv6 } = state.baseConfig;
@@ -53,32 +88,32 @@ function addressFormats() {
     "lan-port": {
       type: "lan",
       label: "端口号",
-      placeholder: `例如 6185，会生成 http://${lanIPv4}:6185`,
-      build: (value) => `http://${stripProtocol(lanIPv4)}:${cleanPort(value)}`
+      placeholder: `例如 8123，会生成 http://${stripProtocol(lanIPv4)}:8123`,
+      build: (value) => `http://${hostForUrl(lanIPv4)}:${cleanPort(value)}`
     },
     "cloud-subdomain": {
       type: "cloud",
       label: "子域名前缀",
-      placeholder: `例如 astrbot，会生成 https://astrbot.${domain}`,
+      placeholder: `例如 home，会生成 https://home.${stripProtocol(domain)}`,
       build: (value) => `https://${cleanCloudName(value)}.${stripProtocol(domain)}`
     },
     "cloud-subdomain-path": {
       type: "cloud",
       label: "子域名/路径",
-      placeholder: `例如 cli/management.html，会生成 https://cli.${domain}/management.html`,
+      placeholder: `例如 home/admin，会生成 https://home.${stripProtocol(domain)}/admin`,
       build: (value) => buildCloudSubdomainPath(value)
     },
     "cloud-path": {
       type: "cloud",
       label: "路径内容",
-      placeholder: `例如 astrbot，会生成 https://${domain}/astrbot`,
+      placeholder: `例如 home，会生成 https://${stripProtocol(domain)}/home`,
       build: (value) => `https://${stripProtocol(domain)}/${cleanPath(value)}`
     },
     "ddnsv6-port": {
       type: "ddnsv6",
       label: "端口号",
-      placeholder: `例如 6185，会生成 http://${lanIPv6}:6185`,
-      build: (value) => `http://${stripProtocol(lanIPv6)}:${cleanPort(value)}`
+      placeholder: `例如 8123，会生成 http://${stripProtocol(lanIPv6)}:8123`,
+      build: (value) => `http://${hostForUrl(lanIPv6)}:${cleanPort(value)}`
     },
     custom: {
       type: "cloud",
@@ -91,51 +126,57 @@ function addressFormats() {
 
 async function init() {
   fileConfig = await loadConfigFile();
-  state.baseConfig = loadBaseConfig(fileConfig);
-  state.entries = loadEntries(fileConfig);
+  state.baseConfig = readBaseConfig(fileConfig);
+  state.entries = readEntries(fileConfig);
   bindEvents();
-  renderProjects();
+  renderAll();
 }
 
 async function loadConfigFile() {
   try {
     const response = await fetch("./config.json", { cache: "no-store" });
     if (!response.ok) throw new Error("config not found");
-    const config = await response.json();
-    return normalizeConfig(config);
+    return normalizeConfig(await response.json());
   } catch {
-    return fallbackConfig;
+    return normalizeConfig(fallbackConfig);
   }
 }
 
-function normalizeConfig(config) {
+function normalizeConfig(config = {}) {
   return {
-    domain: config.domain || fallbackConfig.domain,
-    lanIPv4: config.lanIPv4 || fallbackConfig.lanIPv4,
-    lanIPv6: config.lanIPv6 || fallbackConfig.lanIPv6,
-    entries: Array.isArray(config.entries) ? config.entries : fallbackConfig.entries
+    domain: stripProtocol(config.domain || fallbackConfig.domain),
+    lanIPv4: stripProtocol(config.lanIPv4 || fallbackConfig.lanIPv4),
+    lanIPv6: stripProtocol(config.lanIPv6 || fallbackConfig.lanIPv6),
+    entries: Array.isArray(config.entries) ? normalizeEntries(config.entries) : normalizeEntries(fallbackConfig.entries)
   };
 }
 
-function withIds(entries) {
-  return entries.map((entry) => ({ ...entry, id: entry.id || crypto.randomUUID() }));
+function normalizeEntries(entries) {
+  return entries
+    .filter((entry) => entry && entry.name && entry.url)
+    .map((entry) => {
+      const type = networkMeta[entry.type] ? entry.type : guessTypeFromUrl(entry.url);
+      return {
+        id: entry.id || createId(),
+        project: normalizeProjectName(entry.project || deriveProjectName(entry.name)),
+        name: String(entry.name).trim(),
+        url: normalizeUrl(entry.url),
+        type,
+        icon: normalizeIcon(entry.icon || entry.name),
+        desc: String(entry.desc || "").trim()
+      };
+    });
 }
 
-function loadBaseConfig(config) {
+function readBaseConfig(config) {
+  const fallback = pickBaseConfig(config);
   const raw = localStorage.getItem(BASE_CONFIG_KEY);
-  if (!raw) return {
-    domain: config.domain,
-    lanIPv4: config.lanIPv4,
-    lanIPv6: config.lanIPv6
-  };
+  if (!raw) return fallback;
+
   try {
-    return { ...config, ...JSON.parse(raw), entries: undefined };
+    return pickBaseConfig({ ...fallback, ...JSON.parse(raw) });
   } catch {
-    return {
-      domain: config.domain,
-      lanIPv4: config.lanIPv4,
-      lanIPv6: config.lanIPv6
-    };
+    return fallback;
   }
 }
 
@@ -143,23 +184,36 @@ function saveBaseConfig() {
   localStorage.setItem(BASE_CONFIG_KEY, JSON.stringify(state.baseConfig));
 }
 
-function loadEntries(config) {
-  const raw = localStorage.getItem(STORAGE_KEY);
+function readEntries(config) {
+  const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
   if (!raw) {
-    const entries = withIds(config.entries);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    const entries = normalizeEntries(config.entries);
+    saveEntries(entries);
     return entries;
   }
+
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? withIds(parsed) : withIds(config.entries);
+    return Array.isArray(parsed) ? normalizeEntries(parsed) : normalizeEntries(config.entries);
   } catch {
-    return withIds(config.entries);
+    return normalizeEntries(config.entries);
   }
 }
 
-function saveEntries() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.entries));
+function saveEntries(entries = state.entries) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+}
+
+function pickBaseConfig(config) {
+  return baseConfigKeys.reduce((result, key) => {
+    result[key] = stripProtocol(config[key] || fallbackConfig[key]);
+    return result;
+  }, {});
+}
+
+function createId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `entry-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 }
 
 function getPassword() {
@@ -167,32 +221,40 @@ function getPassword() {
 }
 
 function stripProtocol(value) {
-  return String(value).trim().replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  return String(value || "").trim().replace(/^https?:\/\//i, "").replace(/\/$/, "");
 }
 
 function cleanPort(value) {
-  return String(value).trim().replace(/^:/, "").replace(/[^0-9]/g, "");
+  return String(value || "").trim().replace(/^:/, "").replace(/[^0-9]/g, "");
 }
 
 function cleanCloudName(value) {
-  return String(value).trim().toLowerCase()
-    .replace(/^https?:\/\//, "")
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, "")
     .replace(new RegExp(`\\.${escapeRegExp(stripProtocol(state.baseConfig.domain))}.*$`, "i"), "")
     .replace(/[^a-z0-9-]/g, "-")
     .replace(/^-+|-+$/g, "");
 }
 
 function cleanPath(value) {
-  return String(value).trim().replace(/^\/+/, "");
+  return String(value || "").trim().replace(/^\/+/, "");
 }
 
 function escapeRegExp(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function hostForUrl(host) {
+  const value = stripProtocol(host);
+  if (value.includes(":") && !value.startsWith("[") && !value.endsWith("]")) return `[${value}]`;
+  return value;
+}
+
 function buildCloudSubdomainPath(value) {
   const domain = stripProtocol(state.baseConfig.domain);
-  const raw = String(value).trim().replace(/^https?:\/\//i, "");
+  const raw = String(value || "").trim().replace(/^https?:\/\//i, "");
   const withoutDomain = raw.replace(new RegExp(`\\.${escapeRegExp(domain)}\\/?`, "i"), "/");
   const [subdomain = "", ...pathParts] = withoutDomain.split("/");
   const sub = cleanCloudName(subdomain);
@@ -201,99 +263,194 @@ function buildCloudSubdomainPath(value) {
 }
 
 function normalizeUrl(url) {
-  const value = String(url).trim();
+  const value = String(url || "").trim();
+  if (!value) return "";
   if (/^https?:\/\//i.test(value)) return value;
-  if (/^192\.168\./.test(value) || /^ddnsv6\./i.test(value)) return `http://${value}`;
+  if (looksLikeLocalHost(value) || hasPort(value)) return `http://${value}`;
   return `https://${value}`;
 }
 
+function looksLikeLocalHost(value) {
+  return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|\[?[a-f0-9:]+\]?($|:)|[^\s/]+\.local($|:))/i.test(value);
+}
+
+function hasPort(value) {
+  return /:\d{2,5}(\/.*)?$/.test(value) && !/^[a-f0-9:]+$/i.test(value);
+}
+
+function guessTypeFromUrl(url) {
+  const value = String(url || "");
+  if (value.includes(state.baseConfig.lanIPv4) || looksLikeLocalHost(value.replace(/^https?:\/\//i, ""))) return "lan";
+  if (value.includes(state.baseConfig.lanIPv6)) return "ddnsv6";
+  return "cloud";
+}
+
+function normalizeIcon(icon) {
+  return String(icon || "?").trim().slice(0, 2).toUpperCase() || "?";
+}
+
+function normalizeProjectName(name) {
+  return String(name || "未分组项目").trim() || "未分组项目";
+}
+
+function deriveProjectName(name) {
+  const value = String(name || "").trim();
+  const cleaned = value
+    .replace(/\s*(局域网|内网|LAN|Cloudflare|CF|Tunnel|DDNSv6|IPv6|直连|备用)\s*$/i, "")
+    .replace(/^\s*(局域网|内网|LAN|Cloudflare|CF|Tunnel|DDNSv6|IPv6|直连|备用)\s*/i, "")
+    .trim();
+  return cleaned || value || "未分组项目";
+}
+
 function labelOf(type) {
-  if (type === "cloud") return "Cloudflare";
-  if (type === "ddnsv6") return "DDNSv6";
-  return "局域网";
+  return networkMeta[type]?.label || "自定义";
 }
 
-function guessFormatFromEntry(entry) {
-  const url = entry.url || "";
-  const domain = escapeRegExp(stripProtocol(state.baseConfig.domain));
-  const ipv4 = escapeRegExp(stripProtocol(state.baseConfig.lanIPv4));
-  const ipv6 = escapeRegExp(stripProtocol(state.baseConfig.lanIPv6));
-  if (new RegExp(`^http://${ipv4}:\\d+`, "i").test(url)) return "lan-port";
-  if (new RegExp(`^https://[^/]+\\.${domain}/`, "i").test(url) && !url.includes(`//${stripProtocol(state.baseConfig.domain)}`)) return "cloud-subdomain-path";
-  if (new RegExp(`^https://[^/]+\\.${domain}/?$`, "i").test(url) && !url.includes(`//${stripProtocol(state.baseConfig.domain)}`)) return "cloud-subdomain";
-  if (new RegExp(`^https://${domain}/`, "i").test(url)) return "cloud-path";
-  if (new RegExp(`^https?://${ipv6}:\\d+`, "i").test(url)) return "ddnsv6-port";
-  return "custom";
+function priorityOrder() {
+  const base = ["lan", "cloud", "ddnsv6"];
+  if (state.filter === "all") return base;
+  return [state.filter, ...base.filter((type) => type !== state.filter)];
 }
 
-function extractFormatValue(entry, format) {
-  const url = entry.url || "";
-  const domain = stripProtocol(state.baseConfig.domain);
-  if (format === "lan-port") return url.match(/:(\d+)(?:\/)?$/)?.[1] || "";
-  if (format === "cloud-subdomain") return url.match(new RegExp(`^https://([^.]+)\\.${escapeRegExp(domain)}`, "i"))?.[1] || "";
-  if (format === "cloud-subdomain-path") {
-    const match = url.match(new RegExp(`^https://([^.]+)\\.${escapeRegExp(domain)}\\/?(.*)$`, "i"));
-    return match ? `${match[1]}${match[2] ? "/" + match[2] : ""}` : "";
-  }
-  if (format === "cloud-path") return url.replace(new RegExp(`^https://${escapeRegExp(domain)}\\/?`, "i"), "");
-  if (format === "ddnsv6-port") return url.match(/:(\d+)(?:\/)?$/)?.[1] || "";
-  return url;
-}
+function groupEntries() {
+  const groups = new Map();
 
-function updateFormatUI() {
-  const format = $("#formatInput").value;
-  const config = addressFormats()[format];
-  $("#addressValueLabel").textContent = config.label;
-  $("#addressValueInput").placeholder = config.placeholder;
-  $("#typeInput").value = config.type;
-  buildUrlPreview();
-}
+  state.entries.forEach((entry) => {
+    const key = entry.project.toLowerCase();
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        name: entry.project,
+        icon: entry.icon,
+        desc: entry.desc,
+        endpoints: []
+      });
+    }
 
-function buildUrlPreview() {
-  const format = $("#formatInput").value;
-  const value = $("#addressValueInput").value.trim();
-  if (!value) {
-    $("#urlInput").value = "";
-    return;
-  }
-  $("#urlInput").value = addressFormats()[format].build(value);
-}
-
-function filteredEntries() {
-  const kw = state.keyword.toLowerCase();
-  return state.entries.filter((entry) => {
-    const matchType = entry.type === state.filter;
-    const text = `${entry.name} ${entry.url} ${entry.desc || ""}`.toLowerCase();
-    return matchType && text.includes(kw);
+    const group = groups.get(key);
+    group.endpoints.push(entry);
+    if (!group.desc && entry.desc) group.desc = entry.desc;
+    if (!group.icon && entry.icon) group.icon = entry.icon;
   });
+
+  return [...groups.values()].map((group) => ({
+    ...group,
+    endpoints: sortEndpoints(group.endpoints)
+  }));
+}
+
+function sortEndpoints(endpoints) {
+  const order = priorityOrder();
+  return [...endpoints].sort((a, b) => {
+    const priority = order.indexOf(a.type) - order.indexOf(b.type);
+    if (priority !== 0) return priority;
+    return (networkMeta[a.type]?.order || 99) - (networkMeta[b.type]?.order || 99);
+  });
+}
+
+function filteredProjects() {
+  const keyword = state.keyword.toLowerCase();
+  return groupEntries().filter((project) => {
+    if (!keyword) return true;
+    const text = [
+      project.name,
+      project.desc,
+      ...project.endpoints.flatMap((endpoint) => [endpoint.name, endpoint.url, endpoint.desc, labelOf(endpoint.type)])
+    ].join(" ").toLowerCase();
+    return text.includes(keyword);
+  });
+}
+
+function recommendedEndpoint(project) {
+  if (!project.endpoints.length) return null;
+  if (state.filter === "all") return project.endpoints[0];
+  return project.endpoints.find((endpoint) => endpoint.type === state.filter) || project.endpoints[0];
+}
+
+function renderAll() {
+  renderProjects();
+  renderStats();
+  renderActiveNetwork();
 }
 
 function renderProjects() {
-  const list = filteredEntries();
-  projectsEl.innerHTML = "";
-  emptyStateEl.classList.toggle("hidden", list.length > 0);
+  const projects = filteredProjects();
+  elements.projects.innerHTML = "";
+  elements.emptyState.classList.toggle("hidden", projects.length > 0);
 
-  list.forEach((entry) => {
-    const node = cardTemplate.content.cloneNode(true);
-    const article = node.querySelector(".project-card");
-    const icon = node.querySelector(".app-icon");
-    const badge = node.querySelector(".badge");
-    const title = node.querySelector("h2");
-    const desc = node.querySelector("p");
-    const urlLine = node.querySelector(".url-line");
-    const link = node.querySelector(".open-link");
+  projects.forEach((project) => {
+    const node = elements.cardTemplate.content.cloneNode(true);
+    const article = $(".project-card", node);
+    const icon = $(".app-icon", node);
+    const badge = $(".badge", node);
+    const title = $("h2", node);
+    const desc = $(".project-desc", node);
+    const endpointList = $(".endpoint-list", node);
+    const link = $(".open-link", node);
+    const copyButton = $(".copy-btn", node);
+    const recommended = recommendedEndpoint(project);
 
-    icon.textContent = entry.icon || entry.name.slice(0, 1).toUpperCase();
-    badge.textContent = labelOf(entry.type);
-    badge.className = `badge ${entry.type}`;
-    title.textContent = entry.name;
-    desc.textContent = entry.desc || "暂无描述";
-    urlLine.textContent = entry.url;
-    link.href = normalizeUrl(entry.url);
-    article.dataset.type = entry.type;
+    icon.textContent = normalizeIcon(project.icon || project.name);
+    title.textContent = project.name;
+    desc.textContent = project.desc || "暂无描述。";
 
-    projectsEl.appendChild(node);
+    if (recommended) {
+      const label = labelOf(recommended.type);
+      badge.textContent = `推荐：${label}`;
+      badge.className = `badge ${recommended.type}`;
+      link.href = normalizeUrl(recommended.url);
+      link.querySelector("span").textContent = "→";
+      copyButton.dataset.copy = normalizeUrl(recommended.url);
+      article.dataset.type = recommended.type;
+    } else {
+      badge.textContent = "暂无入口";
+      link.classList.add("disabled");
+      copyButton.disabled = true;
+    }
+
+    project.endpoints.forEach((endpoint, index) => {
+      endpointList.appendChild(createEndpointNode(endpoint, index === 0));
+    });
+
+    elements.projects.appendChild(node);
   });
+}
+
+function createEndpointNode(endpoint, preferred) {
+  const item = document.createElement("a");
+  item.className = `endpoint ${endpoint.type}${preferred ? " preferred" : ""}`;
+  item.href = normalizeUrl(endpoint.url);
+  item.target = "_blank";
+  item.rel = "noopener noreferrer";
+  item.title = endpoint.url;
+
+  const label = document.createElement("span");
+  label.className = "endpoint-label";
+  label.textContent = labelOf(endpoint.type);
+
+  const body = document.createElement("span");
+  body.className = "endpoint-body";
+
+  const name = document.createElement("strong");
+  name.textContent = endpoint.name;
+
+  const url = document.createElement("small");
+  url.textContent = endpoint.url;
+
+  body.append(name, url);
+  item.append(label, body);
+  return item;
+}
+
+function renderStats() {
+  $("#projectCount").textContent = String(groupEntries().length);
+  $("#entryCount").textContent = String(state.entries.length);
+}
+
+function renderActiveNetwork() {
+  const current = $("#currentNetwork");
+  const label = state.filter === "all" ? "全部入口" : networkMeta[state.filter].priorityLabel;
+  current.lastChild.textContent = ` ${label}`;
 }
 
 function renderBaseConfigForm() {
@@ -305,40 +462,63 @@ function renderBaseConfigForm() {
 function renderSettingsList() {
   const box = $("#settingsList");
   box.innerHTML = "";
+
   if (!state.entries.length) {
-    box.innerHTML = `<p class="hint">暂无入口，请在左侧添加。</p>`;
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = "暂无入口，请在左侧添加。";
+    box.appendChild(hint);
     return;
   }
 
-  state.entries.forEach((entry) => {
-    const item = document.createElement("div");
-    item.className = "setting-item";
-    item.innerHTML = `
-      <div>
-        <strong>${escapeHtml(entry.name)}</strong>
-        <small>${escapeHtml(labelOf(entry.type))} · ${escapeHtml(entry.url)}</small>
-      </div>
-      <div class="item-actions">
-        <button class="secondary-btn" type="button" data-edit="${entry.id}">编辑</button>
-        <button class="danger-ghost" type="button" data-delete="${entry.id}">删除</button>
-      </div>
-    `;
-    box.appendChild(item);
+  groupEntries().forEach((project) => {
+    const group = document.createElement("section");
+    group.className = "setting-group";
+
+    const heading = document.createElement("h4");
+    heading.textContent = project.name;
+    group.appendChild(heading);
+
+    project.endpoints
+      .slice()
+      .sort((a, b) => (networkMeta[a.type]?.order || 99) - (networkMeta[b.type]?.order || 99))
+      .forEach((entry) => group.appendChild(createSettingItem(entry)));
+
+    box.appendChild(group);
   });
 }
 
-function escapeHtml(text = "") {
-  return String(text).replace(/[&<>'"]/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "'": "&#39;",
-    '"': "&quot;"
-  })[char]);
+function createSettingItem(entry) {
+  const item = document.createElement("div");
+  item.className = "setting-item";
+
+  const content = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = entry.name;
+  const meta = document.createElement("small");
+  meta.textContent = `${labelOf(entry.type)} · ${entry.url}`;
+  content.append(title, meta);
+
+  const actions = document.createElement("div");
+  actions.className = "item-actions";
+  const edit = document.createElement("button");
+  edit.className = "secondary-btn";
+  edit.type = "button";
+  edit.dataset.edit = entry.id;
+  edit.textContent = "编辑";
+  const remove = document.createElement("button");
+  remove.className = "danger-ghost";
+  remove.type = "button";
+  remove.dataset.delete = entry.id;
+  remove.textContent = "删除";
+  actions.append(edit, remove);
+
+  item.append(content, actions);
+  return item;
 }
 
 function openSettings() {
-  dialog.showModal();
+  elements.dialog.showModal();
   $("#passwordInput").value = "";
   $("#loginError").classList.add("hidden");
   if (state.authed) showSettingsPanel();
@@ -355,12 +535,14 @@ function showSettingsPanel() {
   $("#loginPanel").classList.add("hidden");
   $("#settingsPanel").classList.remove("hidden");
   renderBaseConfigForm();
-  updateFormatUI();
+  resetForm();
   renderSettingsList();
 }
 
 function resetForm() {
+  $("#entryFormTitle").textContent = "新增入口";
   $("#entryId").value = "";
+  $("#projectInput").value = "";
   $("#nameInput").value = "";
   $("#formatInput").value = "lan-port";
   $("#addressValueInput").value = "";
@@ -373,7 +555,9 @@ function resetForm() {
 
 function fillForm(entry) {
   const format = guessFormatFromEntry(entry);
+  $("#entryFormTitle").textContent = "编辑入口";
   $("#entryId").value = entry.id;
+  $("#projectInput").value = entry.project;
   $("#nameInput").value = entry.name;
   $("#formatInput").value = format;
   $("#addressValueInput").value = extractFormatValue(entry, format);
@@ -382,6 +566,71 @@ function fillForm(entry) {
   $("#iconInput").value = entry.icon || "";
   $("#descInput").value = entry.desc || "";
   updateFormatUI();
+  $("#nameInput").focus();
+}
+
+function updateFormatUI() {
+  const format = $("#formatInput").value;
+  const config = addressFormats()[format];
+  $("#addressValueLabel").textContent = config.label;
+  $("#addressValueInput").placeholder = config.placeholder;
+  $("#typeInput").value = config.type;
+  $("#urlInput").readOnly = format !== "custom";
+  buildUrlPreview();
+}
+
+function buildUrlPreview() {
+  const format = $("#formatInput").value;
+  const value = $("#addressValueInput").value.trim();
+  if (!value) {
+    $("#urlInput").value = "";
+    return;
+  }
+  $("#urlInput").value = addressFormats()[format].build(value);
+}
+
+function guessFormatFromEntry(entry) {
+  const url = entry.url || "";
+  const domain = escapeRegExp(stripProtocol(state.baseConfig.domain));
+  const ipv4 = escapeRegExp(stripProtocol(state.baseConfig.lanIPv4));
+  const ipv6 = escapeRegExp(stripProtocol(state.baseConfig.lanIPv6));
+
+  if (new RegExp(`^http://${ipv4}:\\d+`, "i").test(url)) return "lan-port";
+  if (new RegExp(`^https://[^/]+\\.${domain}/`, "i").test(url) && !url.includes(`//${stripProtocol(state.baseConfig.domain)}`)) return "cloud-subdomain-path";
+  if (new RegExp(`^https://[^/]+\\.${domain}/?$`, "i").test(url) && !url.includes(`//${stripProtocol(state.baseConfig.domain)}`)) return "cloud-subdomain";
+  if (new RegExp(`^https://${domain}/`, "i").test(url)) return "cloud-path";
+  if (new RegExp(`^https?://${ipv6}:\\d+`, "i").test(url)) return "ddnsv6-port";
+  return "custom";
+}
+
+function extractFormatValue(entry, format) {
+  const url = entry.url || "";
+  const domain = stripProtocol(state.baseConfig.domain);
+
+  if (format === "lan-port") return url.match(/:(\d+)(?:\/)?$/)?.[1] || "";
+  if (format === "cloud-subdomain") return url.match(new RegExp(`^https://([^.]+)\\.${escapeRegExp(domain)}`, "i"))?.[1] || "";
+  if (format === "cloud-subdomain-path") {
+    const match = url.match(new RegExp(`^https://([^.]+)\\.${escapeRegExp(domain)}\\/?(.*)$`, "i"));
+    return match ? `${match[1]}${match[2] ? "/" + match[2] : ""}` : "";
+  }
+  if (format === "cloud-path") return url.replace(new RegExp(`^https://${escapeRegExp(domain)}\\/?`, "i"), "");
+  if (format === "ddnsv6-port") return url.match(/:(\d+)(?:\/)?$/)?.[1] || "";
+  return url;
+}
+
+function entryFromForm() {
+  const format = $("#formatInput").value;
+  buildUrlPreview();
+
+  return {
+    id: $("#entryId").value || createId(),
+    project: normalizeProjectName($("#projectInput").value || deriveProjectName($("#nameInput").value)),
+    name: $("#nameInput").value.trim(),
+    url: normalizeUrl($("#urlInput").value),
+    type: $("#typeInput").value || addressFormats()[format].type,
+    icon: normalizeIcon($("#iconInput").value || $("#projectInput").value || $("#nameInput").value),
+    desc: $("#descInput").value.trim()
+  };
 }
 
 function exportConfig() {
@@ -391,19 +640,44 @@ function exportConfig() {
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "config.json";
-  a.click();
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "config.json";
+  link.click();
   URL.revokeObjectURL(url);
+  showToast("已导出 config.json");
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand("copy");
+    input.remove();
+  }
+  showToast("地址已复制");
+}
+
+function showToast(message) {
+  clearTimeout(toastTimer);
+  elements.toast.textContent = message;
+  elements.toast.classList.remove("hidden");
+  toastTimer = setTimeout(() => elements.toast.classList.add("hidden"), 2200);
 }
 
 function bindEvents() {
   $("#settingsBtn").addEventListener("click", openSettings);
-  $("#closeDialogBtn").addEventListener("click", () => dialog.close());
+  $("#closeDialogBtn").addEventListener("click", () => elements.dialog.close());
+  $("#focusSearchBtn").addEventListener("click", () => $("#searchInput").focus());
 
-  dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dialog.close();
+  elements.dialog.addEventListener("click", (event) => {
+    if (event.target === elements.dialog) elements.dialog.close();
   });
 
   $("#loginBtn").addEventListener("click", () => {
@@ -420,52 +694,46 @@ function bindEvents() {
   });
 
   $("#saveBaseConfigBtn").addEventListener("click", () => {
-    state.baseConfig = {
-      domain: stripProtocol($("#domainInput").value || fallbackConfig.domain),
-      lanIPv4: stripProtocol($("#lanIPv4Input").value || fallbackConfig.lanIPv4),
-      lanIPv6: stripProtocol($("#lanIPv6Input").value || fallbackConfig.lanIPv6)
-    };
+    state.baseConfig = pickBaseConfig({
+      domain: $("#domainInput").value,
+      lanIPv4: $("#lanIPv4Input").value,
+      lanIPv6: $("#lanIPv6Input").value
+    });
     saveBaseConfig();
     updateFormatUI();
-    alert("基础配置已保存");
+    showToast("基础地址已保存");
   });
 
   $("#exportConfigBtn").addEventListener("click", exportConfig);
   $("#formatInput").addEventListener("change", updateFormatUI);
   $("#addressValueInput").addEventListener("input", buildUrlPreview);
-
   $("#urlInput").addEventListener("input", () => {
     if ($("#formatInput").value === "custom") $("#addressValueInput").value = $("#urlInput").value;
   });
 
   $("#entryForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    buildUrlPreview();
-    const id = $("#entryId").value || crypto.randomUUID();
-    const entry = {
-      id,
-      name: $("#nameInput").value.trim(),
-      url: normalizeUrl($("#urlInput").value),
-      type: $("#typeInput").value,
-      icon: $("#iconInput").value.trim().slice(0, 2).toUpperCase(),
-      desc: $("#descInput").value.trim()
-    };
+    const entry = entryFromForm();
+    const index = state.entries.findIndex((item) => item.id === entry.id);
 
-    const index = state.entries.findIndex((item) => item.id === id);
     if (index >= 0) state.entries[index] = entry;
     else state.entries.unshift(entry);
 
     saveEntries();
     resetForm();
-    renderProjects();
+    renderAll();
     renderSettingsList();
+    showToast("入口已保存");
   });
 
   $("#resetFormBtn").addEventListener("click", resetForm);
 
   $("#settingsList").addEventListener("click", (event) => {
-    const editId = event.target.dataset.edit;
-    const deleteId = event.target.dataset.delete;
+    const target = event.target.closest("button");
+    if (!target) return;
+
+    const editId = target.dataset.edit;
+    const deleteId = target.dataset.delete;
 
     if (editId) {
       const entry = state.entries.find((item) => item.id === editId);
@@ -475,36 +743,34 @@ function bindEvents() {
     if (deleteId && confirm("确定删除这个入口吗？")) {
       state.entries = state.entries.filter((item) => item.id !== deleteId);
       saveEntries();
-      renderProjects();
+      renderAll();
       renderSettingsList();
+      showToast("入口已删除");
     }
   });
 
   $("#resetDefaultBtn").addEventListener("click", () => {
     if (!confirm("确定恢复 config.json 中的默认配置和入口？当前自定义内容会被覆盖。")) return;
-    state.baseConfig = {
-      domain: fileConfig.domain,
-      lanIPv4: fileConfig.lanIPv4,
-      lanIPv6: fileConfig.lanIPv6
-    };
-    state.entries = withIds(fileConfig.entries);
+    state.baseConfig = pickBaseConfig(fileConfig);
+    state.entries = normalizeEntries(fileConfig.entries);
     saveBaseConfig();
     saveEntries();
     renderBaseConfigForm();
     resetForm();
-    renderProjects();
+    renderAll();
     renderSettingsList();
+    showToast("已恢复默认配置");
   });
 
   $("#changePasswordBtn").addEventListener("click", () => {
     const next = $("#newPasswordInput").value.trim();
     if (next.length < 6) {
-      alert("新密码至少 6 位");
+      showToast("新密码至少 6 位");
       return;
     }
     localStorage.setItem(PASSWORD_KEY, next);
     $("#newPasswordInput").value = "";
-    alert("密码已修改");
+    showToast("密码已修改");
   });
 
   $("#searchInput").addEventListener("input", (event) => {
@@ -512,13 +778,32 @@ function bindEvents() {
     renderProjects();
   });
 
-  document.querySelectorAll(".tab").forEach((tab) => {
+  document.addEventListener("keydown", (event) => {
+    const target = event.target;
+    const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+    if (event.key === "/" && !typing && !elements.dialog.open) {
+      event.preventDefault();
+      $("#searchInput").focus();
+    }
+    if (event.key === "Escape" && elements.dialog.open) elements.dialog.close();
+  });
+
+  $$(".tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((item) => item.classList.remove("active"));
+      $$(".tab").forEach((item) => {
+        item.classList.remove("active");
+        item.setAttribute("aria-selected", "false");
+      });
       tab.classList.add("active");
+      tab.setAttribute("aria-selected", "true");
       state.filter = tab.dataset.filter;
-      renderProjects();
+      renderAll();
     });
+  });
+
+  elements.projects.addEventListener("click", (event) => {
+    const copyButton = event.target.closest(".copy-btn");
+    if (copyButton?.dataset.copy) copyText(copyButton.dataset.copy);
   });
 }
 

@@ -4,6 +4,7 @@
   "lanIPv6": "ddns.example.com",
   "entries": [
     {
+      "project": "Demo",
       "name": "Demo 局域网",
       "url": "http://192.168.1.100:8080",
       "type": "lan",
@@ -11,6 +12,7 @@
       "desc": "局域网内示例项目入口。"
     },
     {
+      "project": "Demo",
       "name": "Demo Cloudflare",
       "url": "https://demo.example.com",
       "type": "cloud",
@@ -18,6 +20,7 @@
       "desc": "通过 Cloudflare Tunnel 暴露的示例入口。"
     },
     {
+      "project": "Demo",
       "name": "Demo DDNSv6",
       "url": "http://ddns.example.com:8080",
       "type": "ddnsv6",
